@@ -254,10 +254,18 @@ window.__ModuleLoader__.load({
             const samples = this.queue.shift()
             this.set({ phase: 'transcribing' })
             try {
-              const result = await this.remote.transcribe(
-                { audioBase64: audioBase64(encodeWave(samples)) },
-                this.controller ? this.controller.signal : undefined,
-              )
+              const audio = audioBase64(encodeWave(samples))
+              const signal = this.controller ? this.controller.signal : undefined
+              let result = await this.remote.transcribe({ audioBase64: audio }, signal)
+              if (run !== this.run) return
+              // Cloud recognition can be unavailable or refuse a recording; keep dictation
+              // working by falling back to the prepared local Whisper model.
+              if (!result || !result.ok) {
+                result = await this.remote.transcribe(
+                  { audioBase64: audio, providerId: 'whisper-local', language: 'ru' },
+                  signal,
+                )
+              }
               if (run !== this.run) return
               if (result && result.ok && result.value && typeof result.value.text === 'string' && result.value.text.trim() !== '') {
                 this.insert(result.value.text.trim())
