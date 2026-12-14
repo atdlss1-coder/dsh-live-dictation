@@ -1,0 +1,23 @@
+name: check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  syntax:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check plugin sources
+        run: |
+          node --check client.js
+          node --check index.js
+          node -e "JSON.parse(require('node:fs').readFileSync('package.json','utf8'))"
+      - name: Validate patch YAML
+        run: |
+          python3 -c "import yaml,sys; d=yaml.safe_load(open('cordis.patch.yml',encoding='utf-8')); assert isinstance(d,list); print('entries:',len(d))"
