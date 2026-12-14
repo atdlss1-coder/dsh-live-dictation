@@ -1,0 +1,9 @@
+# Live dictation companion for the DSH voice input bundle.
+#
+# Adds a second microphone control that keeps listening, splits speech into
+# phrases on pauses, transcribes each phrase through the existing speech Remote
+# and appends the recognized text to the composer draft while you speak.
+- insert:
+    - id: live-dictation
+      name: '@local/dsh-live-dictation'
+      config: {}
