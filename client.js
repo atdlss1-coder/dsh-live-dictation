@@ -18,9 +18,9 @@ window.__ModuleLoader__.load({
     const FRAME = 1024
     const SILENCE_RMS = 0.008
     const SPEECH_RMS = 0.012
-    const END_SILENCE_MS = 650
-    const MIN_SPEECH_SECONDS = 0.25
-    const MAX_SEGMENT_SECONDS = 14
+    const END_SILENCE_MS = 900
+    const MIN_SPEECH_SECONDS = 0.35
+    const MAX_SEGMENT_SECONDS = 22
     const PRE_ROLL_FRAMES = 5
 
     /** Encode mono 16 kHz float samples as the PCM16 WAV accepted by the Host. */
