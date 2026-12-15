@@ -16,8 +16,8 @@ window.__ModuleLoader__.load({
 
     const NS = 'liveDictation'
     const FRAME = 1024
-    const SILENCE_RMS = 0.008
-    const SPEECH_RMS = 0.012
+    const SILENCE_RMS = 0.005
+    const SPEECH_RMS = 0.008
     const END_SILENCE_MS = 900
     const MIN_SPEECH_SECONDS = 0.35
     const MAX_SEGMENT_SECONDS = 22
@@ -66,6 +66,24 @@ window.__ModuleLoader__.load({
       let sum = 0
       for (let i = 0; i < samples.length; i += 1) sum += samples[i] * samples[i]
       return Math.sqrt(sum / Math.max(1, samples.length))
+    }
+
+    /** Raise quiet speech to a comfortable level so recognizers see clean, audible speech. */
+    function normalizeSpeech(samples) {
+      let sum = 0
+      let count = 0
+      for (let i = 0; i < samples.length; i += 1) {
+        const value = samples[i]
+        if (Math.abs(value) > SILENCE_RMS) { sum += value * value; count += 1 }
+      }
+      if (count === 0) return samples
+      const speechRms = Math.sqrt(sum / count)
+      const gain = speechRms < 0.06 ? Math.min(12, 0.06 / Math.max(speechRms, 0.001)) : 1
+      if (gain <= 1) return samples
+      for (let i = 0; i < samples.length; i += 1) {
+        samples[i] = Math.max(-1, Math.min(1, samples[i] * gain))
+      }
+      return samples
     }
 
     /** One recorder shared by every composer occurrence; the newest owner inserts text. */
@@ -241,7 +259,7 @@ window.__ModuleLoader__.load({
         const merged = new Float32Array(length)
         let at = 0
         for (const frame of frames) { merged.set(frame, at); at += frame.length }
-        this.queue.push(merged)
+        this.queue.push(normalizeSpeech(merged))
         void this.drain()
       }
 
@@ -256,19 +274,31 @@ window.__ModuleLoader__.load({
             try {
               const audio = audioBase64(encodeWave(samples))
               const signal = this.controller ? this.controller.signal : undefined
-              let result = await this.remote.transcribe({ audioBase64: audio }, signal)
+              try {
+                window.__dictationAudio = audio
+                const audioLog = window.__dictationAudioLog || (window.__dictationAudioLog = [])
+                audioLog.push(audio)
+                if (audioLog.length > 4) audioLog.splice(0, audioLog.length - 4)
+              } catch (_error) { /* diagnostics are best-effort */ }
+              // Local Whisper preserves word spacing and punctuation on live microphone audio;
+              // the cloud recognizer can return glued words, so it is only a fallback.
+              let result = await this.remote.transcribe(
+                { audioBase64: audio, providerId: 'whisper-local', language: 'ru' },
+                signal,
+              )
               if (run !== this.run) return
-              // Cloud recognition can be unavailable or refuse a recording; keep dictation
-              // working by falling back to the prepared local Whisper model.
+              let via = 'local'
               if (!result || !result.ok) {
-                result = await this.remote.transcribe(
-                  { audioBase64: audio, providerId: 'whisper-local', language: 'ru' },
-                  signal,
-                )
+                via = 'cloud'
+                result = await this.remote.transcribe({ audioBase64: audio }, signal)
               }
               if (run !== this.run) return
-              if (result && result.ok && result.value && typeof result.value.text === 'string' && result.value.text.trim() !== '') {
-                this.insert(result.value.text.trim())
+              const rawText = result && result.ok && result.value && typeof result.value.text === 'string'
+                ? result.value.text
+                : null
+              this.debug(via, rawText)
+              if (rawText !== null && rawText.trim() !== '') {
+                this.insert(rawText.trim())
               }
             } catch (error) {
               if (run !== this.run) return
@@ -285,6 +315,7 @@ window.__ModuleLoader__.load({
         const actions = this.inputActions
         if (!actions) return
         const payload = /[.!?,;:…]$/.test(text) ? text + ' ' : text + ' '
+        this.debug('insert', payload)
         try {
           if (actions.insertText(payload, actions.captureInsertion())) { this.inserted = true; return }
           if (actions.insertText(payload, actions.captureInsertion())) { this.inserted = true; return }
@@ -292,6 +323,16 @@ window.__ModuleLoader__.load({
         } catch (_error) {
           this.set({ note: 'failed' })
         }
+      }
+
+      /** Keep the last raw recognition results in the page for diagnostics (DevTools). */
+      debug(kind, text) {
+        try {
+          const log = window.__dictationLog || (window.__dictationLog = [])
+          log.push({ t: new Date().toISOString(), kind, text })
+          if (log.length > 40) log.splice(0, log.length - 40)
+          document.documentElement.dataset.lastDictation = JSON.stringify({ kind, text })
+        } catch (_error) { /* diagnostics are best-effort */ }
       }
     }
 
